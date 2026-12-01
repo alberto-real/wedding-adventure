@@ -60,6 +60,7 @@ describe('HomeComponent', () => {
       } else {
         disabled++;
         expect(el.getAttribute('aria-disabled')).toBe('true');
+        expect(el.getAttribute('role')).toBe('group');
         expect([null, '-1']).toContain(el.getAttribute('tabindex'));
       }
     });
