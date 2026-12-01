@@ -46,3 +46,6 @@ test-output
 .angular
 
 __screenshots__/
+
+# Local design and implementation notes
+/docs/superpowers/
