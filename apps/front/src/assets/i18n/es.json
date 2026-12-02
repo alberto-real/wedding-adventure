@@ -118,7 +118,7 @@
       "ROOM_NOT_FOUND": "Sala no encontrada. Revisa el código e inténtalo de nuevo.",
       "ROOM_FULL": "Esta sala ya está llena (máximo 2 jugadores).",
       "INVALID_INPUT": "Los datos introducidos no son válidos. Revisa el nombre e inténtalo de nuevo.",
-      "SERVER_BUSY": "El servidor está ocupado. Inténtalo de nuevo en un rato.",
+      "SERVER_BUSY": "Ahora mismo hay el máximo de salas abiertas (5). Espera unos minutos, hasta que alguna pareja termine, y vuelve a intentarlo.",
       "ALREADY_IN_ROOM": "Ya estás en esta sala.",
       "CONNECTION_FAILED": "No se pudo conectar al servidor. Comprueba tu conexión.",
       "CONNECTION_LOST": "Se ha perdido la conexión con el servidor.",

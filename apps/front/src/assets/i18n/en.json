@@ -117,7 +117,7 @@
       "ROOM_NOT_FOUND": "Room not found. Check the code and try again.",
       "ROOM_FULL": "This room is already full (max 2 players).",
       "INVALID_INPUT": "The data entered is not valid. Check the name and try again.",
-      "SERVER_BUSY": "The server is busy. Please try again in a moment.",
+      "SERVER_BUSY": "The maximum number of open rooms (5) is in use right now. Please wait a few minutes until a pair finishes, then try again.",
       "ALREADY_IN_ROOM": "You are already in this room.",
       "CONNECTION_FAILED": "Could not connect to the server. Check your connection.",
       "CONNECTION_LOST": "Connection to the server was lost.",

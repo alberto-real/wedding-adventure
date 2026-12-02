@@ -68,11 +68,11 @@ describe('GameRoomGateway', () => {
 
     it('should generate unique room IDs', () => {
       const ids = new Set<string>();
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < MAX_ROOMS; i++) {
         const { roomId } = createRoom('Player', 'ski', `socket-${i}`);
         ids.add(roomId);
       }
-      expect(ids.size).toBe(20);
+      expect(ids.size).toBe(MAX_ROOMS);
     });
   });
 
@@ -563,8 +563,9 @@ describe('GameRoomGateway', () => {
   describe('generateRoomId', () => {
     it('should generate IDs with only valid characters (no I, O, 1, 0)', () => {
       for (let i = 0; i < 50; i++) {
-        const { roomId } = createRoom('Player', 'ski', `socket-gen-${i}`);
+        const { client, roomId } = createRoom('Player', 'ski', `socket-gen-${i}`);
         expect(roomId).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
+        gateway.handleLeaveRoom({ roomId } as never, client as never);
       }
     });
   });
