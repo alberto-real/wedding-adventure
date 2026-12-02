@@ -9,6 +9,7 @@ import { provideHttpClient, withFetch } from '@angular/common/http';
 import { provideTranslateService } from '@ngx-translate/core';
 import { provideTranslateHttpLoader } from '@ngx-translate/http-loader';
 import { SocketIoModule, SocketIoConfig } from 'ngx-socket-io';
+import { getBackendUrl } from './core/utils/backend-url';
 
 import { DEFAULT_LANGUAGE_CODE, SUPPORTED_LANGUAGES } from './core/constants/languages';
 import { provideServiceWorker } from '@angular/service-worker';
@@ -19,16 +20,8 @@ const getInitialLanguage = (): string => {
   return isSupported ? browserLang : DEFAULT_LANGUAGE_CODE;
 };
 
-const getSocketUrl = (): string => {
-  const { hostname, protocol } = window.location;
-  if (hostname === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
-    return `${protocol}//${hostname}:3000`;
-  }
-  return 'https://wedding-adventureback-production.up.railway.app';
-};
-
 const socketConfig: SocketIoConfig = {
-  url: getSocketUrl(),
+  url: getBackendUrl(),
   options: {},
 };
 

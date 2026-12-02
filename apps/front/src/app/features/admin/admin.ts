@@ -6,6 +6,7 @@ import {
   OnDestroy,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { getBackendUrl } from '../../core/utils/backend-url';
 
 interface RoomSummary {
   id: string;
@@ -20,14 +21,6 @@ interface RoomsResponse {
   rooms: RoomSummary[];
   total: number;
   waitingCount: number;
-}
-
-function getBackendUrl(): string {
-  const { hostname, protocol } = window.location;
-  if (hostname === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
-    return `${protocol}//${hostname}:3000`;
-  }
-  return 'https://wedding-adventureback-production.up.railway.app';
 }
 
 @Component({

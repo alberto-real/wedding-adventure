@@ -13,14 +13,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslateModule } from '@ngx-translate/core';
 import { GameRoomService } from '../../services/game-room.service';
 import * as QRCode from 'qrcode';
-
-function getBackendUrl(): string {
-  const { hostname, protocol } = window.location;
-  if (hostname === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
-    return `${protocol}//${hostname}:3000`;
-  }
-  return 'https://wedding-adventureback-production.up.railway.app';
-}
+import { getBackendUrl } from '../../../../core/utils/backend-url';
 
 @Component({
   selector: 'app-room-lobby',
