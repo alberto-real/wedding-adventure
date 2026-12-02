@@ -1,5 +1,5 @@
 # ─── Stage 1: Build Angular application ───
-FROM node:20-alpine AS build
+FROM --platform=$BUILDPLATFORM node:20-alpine AS build
 
 WORKDIR /app
 
@@ -35,5 +35,8 @@ COPY --from=build /app/dist/apps/front/browser /usr/share/nginx/html
 RUN apk add --no-cache curl
 
 EXPOSE 80
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD curl -fsS http://127.0.0.1/healthz || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]
