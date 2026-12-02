@@ -1,4 +1,5 @@
 import { GATEWAY_OPTIONS } from '@nestjs/websockets/constants';
+import type { Socket } from 'socket.io';
 import { AppGateway } from './app.gateway';
 import { MAX_MESSAGE_BYTES } from './game-room/game-room.constants';
 
@@ -13,13 +14,16 @@ describe('AppGateway', () => {
   });
 
   describe('handleMessage', () => {
-    it('should broadcast the received message to all clients', () => {
-      gateway.handleMessage('hello');
+    it('should reply only to the sender and never broadcast', () => {
+      const client = { emit: jest.fn() };
 
-      expect(mockServer.emit).toHaveBeenCalledWith(
+      gateway.handleMessage('hello', client as unknown as Socket);
+
+      expect(client.emit).toHaveBeenCalledWith(
         'message',
         'Server received: hello',
       );
+      expect(mockServer.emit).not.toHaveBeenCalled();
     });
   });
 

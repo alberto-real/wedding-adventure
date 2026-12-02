@@ -3,8 +3,9 @@ import {
   SubscribeMessage,
   MessageBody,
   WebSocketServer,
+  ConnectedSocket,
 } from '@nestjs/websockets';
-import { Server } from 'socket.io';
+import { Server, Socket } from 'socket.io';
 import { MAX_MESSAGE_BYTES } from './game-room/game-room.constants';
 
 // In production: CORS is handled by reverse proxy (same-origin) or
@@ -25,7 +26,11 @@ export class AppGateway {
   @WebSocketServer() server!: Server;
 
   @SubscribeMessage('message')
-  handleMessage(@MessageBody() data: string): void {
-    this.server.emit('message', `Server received: ${data}`); // Echo message to all connected clients
+  handleMessage(
+    @MessageBody() data: string,
+    @ConnectedSocket() client: Socket,
+  ): void {
+    // Reply to the sender only: broadcasting would let anonymous clients amplify traffic.
+    client.emit('message', `Server received: ${data}`);
   }
 }
