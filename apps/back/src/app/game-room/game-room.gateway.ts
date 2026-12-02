@@ -31,6 +31,8 @@ const ROOM_INACTIVITY_TIMEOUT_MS = parseInt(
 );
 const MAX_PLAYERS_PER_ROOM = 2;
 
+// maxHttpBufferSize is a server-level option: Nest creates the shared default-port
+// Server from the first registered gateway, so every gateway must set it (this is the only one).
 @WebSocketGateway({
   namespace: '/game',
   maxHttpBufferSize: MAX_MESSAGE_BYTES,
