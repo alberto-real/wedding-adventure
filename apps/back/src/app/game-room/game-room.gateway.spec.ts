@@ -150,6 +150,16 @@ describe('GameRoomGateway', () => {
         'game-event',
         expect.anything(),
       );
+
+      gateway.handleGameEvent(
+        { roomId, event: 'e', payload: { ok: true } } as never,
+        client as never,
+      );
+      expect(server._roomEmit).toHaveBeenCalledWith('game-event', {
+        event: 'e',
+        payload: { ok: true },
+        from: 'Alice',
+      });
     });
 
     it('does not throw with undefined data', () => {
