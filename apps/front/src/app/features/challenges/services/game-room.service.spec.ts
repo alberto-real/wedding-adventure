@@ -130,6 +130,15 @@ describe('GameRoomService', () => {
     expect(service.status()).toBe('idle');
   });
 
+  it('should show a translated toast for SERVER_BUSY', () => {
+    const toastService = TestBed.inject(ToastService);
+    service.joinRoom('R1', 'P1');
+    const onError = socketMock.on.mock.calls.find(c => c[0] === 'room-error')![1];
+
+    onError({ message: 'SERVER_BUSY' });
+    expect(toastService.toasts().map(t => t.message)).toContain('CHALLENGES.ERRORS.SERVER_BUSY');
+  });
+
   it('should handle room closed', () => {
     service.createRoom('ski', 'P1');
     const onCreated = socketMock.on.mock.calls.find(c => c[0] === 'room-created')![1];

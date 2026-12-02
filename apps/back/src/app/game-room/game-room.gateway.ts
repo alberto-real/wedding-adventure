@@ -8,6 +8,18 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { GameRoomStore, GameRoom } from './game-room.store';
+import {
+  MAX_MESSAGE_BYTES,
+  MAX_ROOMS,
+  ROOM_ID_ALPHABET,
+  ROOM_ID_LENGTH,
+} from './game-room.constants';
+import {
+  isValidGameEvent,
+  isValidGameType,
+  isValidRoomId,
+  sanitizePlayerName,
+} from './game-room.validation';
 
 const isProduction = process.env.NODE_ENV === 'production';
 const corsOrigin = process.env.CORS_ORIGIN;
@@ -21,6 +33,7 @@ const MAX_PLAYERS_PER_ROOM = 2;
 
 @WebSocketGateway({
   namespace: '/game',
+  maxHttpBufferSize: MAX_MESSAGE_BYTES,
   cors: isProduction
     ? (corsOrigin ? { origin: corsOrigin.split(',') } : false)
     : { origin: true },
@@ -54,14 +67,32 @@ export class GameRoomGateway implements OnGatewayDisconnect {
 
   @SubscribeMessage('create-room')
   handleCreateRoom(
-    @MessageBody() data: { gameType: string; playerName: string },
+    @MessageBody() data: { gameType: string; playerName: string } | undefined,
     @ConnectedSocket() client: Socket,
   ) {
+    const playerName = sanitizePlayerName(data?.playerName);
+    if (!playerName || !isValidGameType(data?.gameType)) {
+      client.emit('room-error', { message: 'INVALID_INPUT' });
+      return;
+    }
+
+    for (const room of this.store.values()) {
+      if (room.players.some((p) => p.socketId === client.id)) {
+        client.emit('room-error', { message: 'ALREADY_IN_ROOM' });
+        return;
+      }
+    }
+
+    if (this.store.size >= MAX_ROOMS) {
+      client.emit('room-error', { message: 'SERVER_BUSY' });
+      return;
+    }
+
     const roomId = this.generateRoomId();
     const room: GameRoom = {
       id: roomId,
       gameType: data.gameType,
-      players: [{ socketId: client.id, name: data.playerName }],
+      players: [{ socketId: client.id, name: playerName }],
       readyPlayers: new Set(),
       inactivityTimer: null,
       createdAt: Date.now(),
@@ -73,19 +104,26 @@ export class GameRoomGateway implements OnGatewayDisconnect {
 
     client.emit('room-created', {
       roomId,
-      players: [data.playerName],
+      players: [playerName],
     });
   }
 
   @SubscribeMessage('join-room')
   handleJoinRoom(
-    @MessageBody() data: { roomId: string; playerName: string },
+    @MessageBody() data: { roomId: string; playerName: string } | undefined,
     @ConnectedSocket() client: Socket,
   ) {
-    const room = this.store.get(data.roomId);
+    const roomId = data?.roomId;
+    const room = isValidRoomId(roomId) ? this.store.get(roomId) : undefined;
 
     if (!room) {
       client.emit('room-error', { message: 'ROOM_NOT_FOUND' });
+      return;
+    }
+
+    const playerName = sanitizePlayerName(data?.playerName);
+    if (!playerName) {
+      client.emit('room-error', { message: 'INVALID_INPUT' });
       return;
     }
 
@@ -99,22 +137,22 @@ export class GameRoomGateway implements OnGatewayDisconnect {
       return;
     }
 
-    room.players.push({ socketId: client.id, name: data.playerName });
-    client.join(data.roomId);
-    this.resetInactivityTimer(data.roomId);
+    room.players.push({ socketId: client.id, name: playerName });
+    client.join(room.id);
+    this.resetInactivityTimer(room.id);
 
-    this.server.to(data.roomId).emit('player-joined', {
-      playerName: data.playerName,
+    this.server.to(room.id).emit('player-joined', {
+      playerName,
       players: room.players.map((p) => p.name),
     });
   }
 
   @SubscribeMessage('leave-room')
   handleLeaveRoom(
-    @MessageBody() data: { roomId: string },
+    @MessageBody() data: { roomId: string } | undefined,
     @ConnectedSocket() client: Socket,
   ) {
-    const room = this.store.get(data.roomId);
+    const room = this.getRoom(data?.roomId);
     if (!room) return;
 
     const playerIndex = room.players.findIndex(
@@ -124,89 +162,95 @@ export class GameRoomGateway implements OnGatewayDisconnect {
 
     const player = room.players[playerIndex];
     room.players.splice(playerIndex, 1);
-    client.leave(data.roomId);
+    client.leave(room.id);
 
-    this.server.to(data.roomId).emit('player-left', {
+    this.server.to(room.id).emit('player-left', {
       playerName: player.name,
       players: room.players.map((p) => p.name),
     });
 
     if (room.players.length === 0) {
-      this.destroyRoom(data.roomId);
+      this.destroyRoom(room.id);
     } else {
-      this.resetInactivityTimer(data.roomId);
+      this.resetInactivityTimer(room.id);
     }
   }
 
   @SubscribeMessage('room-activity')
   handleRoomActivity(
-    @MessageBody() data: { roomId: string },
+    @MessageBody() data: { roomId: string } | undefined,
     @ConnectedSocket() client: Socket,
   ) {
-    const room = this.store.get(data.roomId);
+    const room = this.getRoom(data?.roomId);
     if (!room) return;
     if (!room.players.some((p) => p.socketId === client.id)) return;
 
-    this.resetInactivityTimer(data.roomId);
+    this.resetInactivityTimer(room.id);
   }
 
   @SubscribeMessage('player-ready')
   handlePlayerReady(
-    @MessageBody() data: { roomId: string },
+    @MessageBody() data: { roomId: string } | undefined,
     @ConnectedSocket() client: Socket,
   ) {
-    const room = this.store.get(data.roomId);
+    const room = this.getRoom(data?.roomId);
     if (!room) return;
     const player = room.players.find((p) => p.socketId === client.id);
     if (!player) return;
 
     room.readyPlayers.add(player.name);
-    this.resetInactivityTimer(data.roomId);
+    this.resetInactivityTimer(room.id);
 
-    this.server.to(data.roomId).emit('player-ready', {
+    this.server.to(room.id).emit('player-ready', {
       playerName: player.name,
       readyPlayers: Array.from(room.readyPlayers),
     });
 
     if (room.readyPlayers.size >= MAX_PLAYERS_PER_ROOM && room.players.length >= MAX_PLAYERS_PER_ROOM) {
-      this.server.to(data.roomId).emit('game-start');
+      this.server.to(room.id).emit('game-start');
       room.readyPlayers.clear();
     }
   }
 
   @SubscribeMessage('reset-game')
   handleResetGame(
-    @MessageBody() data: { roomId: string },
+    @MessageBody() data: { roomId: string } | undefined,
     @ConnectedSocket() client: Socket,
   ) {
-    const room = this.store.get(data.roomId);
+    const room = this.getRoom(data?.roomId);
     if (!room) return;
     if (!room.players.some((p) => p.socketId === client.id)) return;
 
     room.readyPlayers.clear();
-    this.resetInactivityTimer(data.roomId);
-    this.server.to(data.roomId).emit('game-reset', {
-      roomId: data.roomId,
+    this.resetInactivityTimer(room.id);
+    this.server.to(room.id).emit('game-reset', {
+      roomId: room.id,
       gameType: room.gameType,
     });
   }
 
   @SubscribeMessage('game-event')
   handleGameEvent(
-    @MessageBody() data: { roomId: string; event: string; payload: unknown },
+    @MessageBody()
+    data: { roomId: string; event: string; payload: unknown } | undefined,
     @ConnectedSocket() client: Socket,
   ) {
-    const room = this.store.get(data.roomId);
+    const room = this.getRoom(data?.roomId);
     if (!room) return;
     if (!room.players.some((p) => p.socketId === client.id)) return;
+    if (!isValidGameEvent(data?.event, data?.payload)) return;
 
-    this.resetInactivityTimer(data.roomId);
+    this.resetInactivityTimer(room.id);
 
-    this.server.to(data.roomId).emit('game-event', {
-      event: data.event,
-      payload: data.payload,
+    this.server.to(room.id).emit('game-event', {
+      event: data?.event,
+      payload: data?.payload,
       from: room.players.find((p) => p.socketId === client.id)?.name,
     });
+  }
+
+  private getRoom(roomId: unknown): GameRoom | undefined {
+    return isValidRoomId(roomId) ? this.store.get(roomId) : undefined;
   }
 
   forceCloseRoom(roomId: string): boolean {
@@ -251,10 +295,11 @@ export class GameRoomGateway implements OnGatewayDisconnect {
   }
 
   private generateRoomId(): string {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let result = '';
-    for (let i = 0; i < 6; i++) {
-      result += chars.charAt(Math.floor(Math.random() * chars.length));
+    for (let i = 0; i < ROOM_ID_LENGTH; i++) {
+      result += ROOM_ID_ALPHABET.charAt(
+        Math.floor(Math.random() * ROOM_ID_ALPHABET.length),
+      );
     }
     return this.store.has(result) ? this.generateRoomId() : result;
   }

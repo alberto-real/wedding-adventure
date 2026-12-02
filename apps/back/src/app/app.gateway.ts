@@ -3,9 +3,8 @@ import {
   SubscribeMessage,
   MessageBody,
   WebSocketServer,
-  ConnectedSocket,
 } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
+import { Server } from 'socket.io';
 
 // In production: CORS is handled by reverse proxy (same-origin) or
 // configured via CORS_ORIGIN env var for cross-origin deployments (e.g. Vercel + Railway).
@@ -22,19 +21,7 @@ export class AppGateway {
   @WebSocketServer() server!: Server;
 
   @SubscribeMessage('message')
-  handleMessage(
-    @MessageBody() data: string,
-    @ConnectedSocket() client: Socket,
-  ): void {
-    console.log(`Message received from client ${client.id}: ${data}`);
+  handleMessage(@MessageBody() data: string): void {
     this.server.emit('message', `Server received: ${data}`); // Echo message to all connected clients
-  }
-
-  handleConnection(@ConnectedSocket() client: Socket) {
-    console.log(`Client connected: ${client.id}`);
-  }
-
-  handleDisconnect(@ConnectedSocket() client: Socket) {
-    console.log(`Client disconnected: ${client.id}`);
   }
 }
