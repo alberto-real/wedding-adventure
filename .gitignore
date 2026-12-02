@@ -49,3 +49,7 @@ __screenshots__/
 
 # Local design and implementation notes
 /docs/superpowers/
+
+# Environment files (secrets)
+.env.prod
+.env

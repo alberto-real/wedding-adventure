@@ -1,34 +1,30 @@
-version: '3.8'
+name: adventures
 
-# ─── Production Docker Compose ───
-# Backend is INTERNAL only (not exposed to the internet).
-# Nginx serves Angular + reverse proxies API/WebSocket traffic.
-# Only port 80 is exposed to the outside world.
+# ─── Production Docker Compose (image-based) ───
+# Images are built in CI and pulled from ${OCI_REGISTRY}.
+# Only the frontend is published, bound to localhost (Cloudflare Tunnel -> 127.0.0.1:8092).
+# `back` and `admin-auth` are reachable only through the internal network.
 
 services:
   front:
-    build:
-      context: .
-      dockerfile: apps/front/Dockerfile
+    image: ${OCI_REGISTRY:?}/adventures-front:${IMAGE_TAG:-latest}
     ports:
-      - "80:80"
+      - "127.0.0.1:8092:80"
     depends_on:
       - back
     networks:
       - internal
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:80"]
+      test: ["CMD", "curl", "-f", "http://localhost:80/healthz"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 40s
 
   back:
-    build:
-      context: .
-      dockerfile: apps/back/Dockerfile
-    # ⚠️ NO 'ports:' here — only accessible via internal Docker network
+    image: ${OCI_REGISTRY:?}/adventures-back:${IMAGE_TAG:-latest}
+    # NO 'ports:' here: only accessible via the internal Docker network
     expose:
       - "3000"
     environment:
@@ -38,11 +34,34 @@ services:
       - internal
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/back', (r) => { process.exit(r.statusCode === 200 ? 0 : 1) })"]
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/back/', (r) => { process.exit(r.statusCode === 200 ? 0 : 1) })"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
+
+  # oauth2-proxy in auth-only mode: nginx calls it via auth_request for /admin
+  # and /back/admin/*. No ports published; only reachable from `front`.
+  admin-auth:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.6.0
+    restart: unless-stopped
+    command:
+      - "--upstream=static://202"
+    expose:
+      - "4180"
+    environment:
+      OAUTH2_PROXY_PROVIDER: keycloak-oidc
+      OAUTH2_PROXY_CLIENT_ID: ${ADVENTURES_KEYCLOAK_CLIENT_ID:?}
+      OAUTH2_PROXY_CLIENT_SECRET: ${ADVENTURES_KEYCLOAK_CLIENT_SECRET:?}
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${KEYCLOAK_ISSUER_URL:-https://auth.albertoreal.com/realms/albertoreal}
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_COOKIE_SECRET: ${ADVENTURES_COOKIE_SECRET:?}
+      OAUTH2_PROXY_ALLOWED_ROLES: "admin"
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_REDIRECT_URL: https://adventures.albertoreal.com/oauth2/callback
+    networks:
+      - internal
 
 networks:
   internal:
