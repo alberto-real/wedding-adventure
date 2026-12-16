@@ -76,7 +76,9 @@
     },
     "test": {
       "executor": "@angular/build:unit-test",
-      "options": {}
+      "options": {
+        "runnerConfig": "apps/front/vitest.config.ts"
+      }
     },
     "serve-static": {
       "continuous": true,
