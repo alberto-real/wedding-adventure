@@ -1,77 +1,197 @@
-name: CI/CD Deploy
+name: CD - Deploy to OCI
 
 on:
   push:
     branches:
       - main
-      - dev
+  workflow_dispatch:
 
-# Prevent concurrent deploys to the same environment
+permissions:
+  contents: read
+
 concurrency:
-  group: deploy-${{ github.ref_name }}
-  cancel-in-progress: true
+  group: deploy-main
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  # ─── Step 1: Build & Test ───
-  build-and-test:
+  test:
+    name: Test & build check
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
+          node-version-file: .nvmrc
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Backend
-        run: npx nx build back --prod
+      - name: Test back
+        run: npx nx test back
 
-      - name: Build Frontend
-        run: npx nx build front --prod
+      - name: Test front
+        run: npx nx test front
 
-      - name: Run Backend tests
-        run: npx nx test back --passWithNoTests
+      - name: Build front (production budgets and service worker)
+        run: npx nx build front --configuration=production
 
-      - name: Run Frontend tests
-        run: npx nx test front --passWithNoTests
-
-  # ─── Step 2: Deploy to Production (main branch) ───
-  deploy-prod:
-    needs: build-and-test
+  build-and-push:
+    name: Build & push images to OCIR
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     if: github.ref == 'refs/heads/main'
-    environment: production
-
+    needs: test
     steps:
-      - name: Deploy to Production VM
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.PROD_SSH_HOST }}
-          username: ${{ secrets.PROD_SSH_USER }}
-          key: ${{ secrets.PROD_SSH_KEY }}
-          script_stop: true
-          script: |
-            /opt/wedding-adventure/deploy/deploy.sh main
+      - uses: actions/checkout@v4
 
-  # ─── Step 3: Deploy to Dev (dev branch) ───
-  deploy-dev:
-    needs: build-and-test
+      - name: Set deploy variables
+        id: vars
+        run: echo "registry=${{ secrets.OCI_REGION_KEY }}.ocir.io/${{ secrets.OCI_TENANCY_NAMESPACE }}" >> "$GITHUB_OUTPUT"
+
+      # QEMU is needed because the arm64 back image runs `npm ci --omit=dev` in its final stage.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to OCIR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.OCI_REGION_KEY }}.ocir.io
+          username: ${{ secrets.OCI_TENANCY_NAMESPACE }}/${{ secrets.OCI_USER_NAME }}
+          password: ${{ secrets.OCI_AUTH_TOKEN }}
+
+      - name: Build & push adventures-front
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./apps/front/Dockerfile
+          push: true
+          platforms: linux/arm64
+          tags: |
+            ${{ steps.vars.outputs.registry }}/adventures-front:latest
+            ${{ steps.vars.outputs.registry }}/adventures-front:${{ github.sha }}
+          cache-from: type=gha,scope=adventures-front
+          cache-to: type=gha,mode=max,scope=adventures-front
+
+      - name: Build & push adventures-back
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./apps/back/Dockerfile
+          push: true
+          platforms: linux/arm64
+          tags: |
+            ${{ steps.vars.outputs.registry }}/adventures-back:latest
+            ${{ steps.vars.outputs.registry }}/adventures-back:${{ github.sha }}
+          cache-from: type=gha,scope=adventures-back
+          cache-to: type=gha,mode=max,scope=adventures-back
+
+  deploy:
+    name: Deploy to OCI VM
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/dev'
-    environment: dev
-
+    timeout-minutes: 15
+    if: github.ref == 'refs/heads/main'
+    needs: build-and-push
+    environment: production
     steps:
-      - name: Deploy to Dev VM
-        uses: appleboy/ssh-action@v1
+      - uses: actions/checkout@v4
+
+      - name: Copy docker-compose to VM
+        uses: appleboy/scp-action@v1
         with:
-          host: ${{ secrets.DEV_SSH_HOST }}
-          username: ${{ secrets.DEV_SSH_USER }}
-          key: ${{ secrets.DEV_SSH_KEY }}
-          script_stop: true
+          host: ${{ secrets.OCI_INSTANCE_IP }}
+          username: github-deploy
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: docker-compose.prod.yml
+          target: ~/adventures/
+
+      - name: Deploy on VM
+        uses: appleboy/ssh-action@v1
+        env:
+          OCI_REGISTRY: ${{ secrets.OCI_REGION_KEY }}.ocir.io/${{ secrets.OCI_TENANCY_NAMESPACE }}
+          OCIR_HOST: ${{ secrets.OCI_REGION_KEY }}.ocir.io
+          OCIR_USER: ${{ secrets.OCI_TENANCY_NAMESPACE }}/${{ secrets.OCI_USER_NAME }}
+          OCIR_TOKEN: ${{ secrets.OCI_AUTH_TOKEN }}
+          IMAGE_TAG: ${{ github.sha }}
+        with:
+          host: ${{ secrets.OCI_INSTANCE_IP }}
+          username: github-deploy
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: OCI_REGISTRY,OCIR_HOST,OCIR_USER,OCIR_TOKEN,IMAGE_TAG
           script: |
-            /opt/wedding-adventure/deploy/deploy.sh dev
+            set -euo pipefail
+            cd ~/adventures
+            export OCI_REGISTRY IMAGE_TAG
+            COMPOSE="docker compose -f docker-compose.prod.yml --env-file .env.prod"
+
+            echo "=== login to OCIR ==="
+            echo "$OCIR_TOKEN" | docker login "$OCIR_HOST" --username "$OCIR_USER" --password-stdin
+
+            echo "=== pull images ($IMAGE_TAG) ==="
+            $COMPOSE pull
+
+            echo "=== restart containers ==="
+            $COMPOSE up -d --force-recreate
+
+            echo "=== prune old images ==="
+            docker image prune -f
+
+            echo "=== status ==="
+            $COMPOSE ps
+
+            echo "=== internal smoke test ==="
+            BASE=http://127.0.0.1:8092
+            code() { curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$BASE$1" || echo 000; }
+            check() {
+              [ "$(code /healthz)" = "200" ] &&
+              [ "$(code /back/)" = "200" ] &&
+              [ "$(code /back/admin/rooms)" = "401" ] &&
+              [ "$(code /back/ADMIN/rooms)" = "401" ]
+            }
+            for i in $(seq 1 10); do
+              if check; then
+                echo "OK (attempt $i)"
+                exit 0
+              fi
+              echo "attempt $i failed, retrying in 3s..."
+              sleep 3
+            done
+            echo "Internal smoke test failed"
+            $COMPOSE ps
+            $COMPOSE logs --tail=50
+            exit 1
+
+  public-smoke:
+    name: Public smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: deploy
+    steps:
+      - name: Smoke test adventures.albertoreal.com
+        run: |
+          BASE=https://adventures.albertoreal.com
+          code() { curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$BASE$1" || echo 000; }
+          check() {
+            [ "$(code /healthz)" = "200" ] &&
+            [ "$(code /back/)" = "200" ] &&
+            [ "$(code /back/admin/rooms)" = "401" ] &&
+            [ "$(code /back/ADMIN/rooms)" = "401" ]
+          }
+          for i in 1 2 3 4 5; do
+            if check; then
+              echo "OK (attempt $i)"
+              exit 0
+            fi
+            echo "attempt $i failed, retrying in 10s..."
+            sleep 10
+          done
+          echo "Public smoke test failed for $BASE"
+          exit 1

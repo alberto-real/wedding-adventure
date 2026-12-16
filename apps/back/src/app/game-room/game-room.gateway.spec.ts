@@ -1,5 +1,7 @@
 import { GameRoomGateway } from './game-room.gateway';
 import { GameRoomStore } from './game-room.store';
+import { GATEWAY_OPTIONS } from '@nestjs/websockets/constants';
+import { MAX_MESSAGE_BYTES, MAX_ROOMS } from './game-room.constants';
 
 function createMockSocket(id = 'socket-1') {
   return {
@@ -66,11 +68,114 @@ describe('GameRoomGateway', () => {
 
     it('should generate unique room IDs', () => {
       const ids = new Set<string>();
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < MAX_ROOMS; i++) {
         const { roomId } = createRoom('Player', 'ski', `socket-${i}`);
         ids.add(roomId);
       }
-      expect(ids.size).toBe(20);
+      expect(ids.size).toBe(MAX_ROOMS);
+    });
+  });
+
+  describe('input validation and limits', () => {
+    function errorOf(client: ReturnType<typeof createMockSocket>) {
+      return client.emit.mock.calls.find((c: unknown[]) => c[0] === 'room-error')?.[1]
+        ?.message;
+    }
+
+    it('rejects create-room with a non-string playerName', () => {
+      const client = createMockSocket();
+      gateway.handleCreateRoom(
+        { gameType: 'ski', playerName: 42 } as never,
+        client as never,
+      );
+      expect(errorOf(client)).toBe('INVALID_INPUT');
+      expect(client.join).not.toHaveBeenCalled();
+    });
+
+    it('rejects create-room with undefined data', () => {
+      const client = createMockSocket();
+      expect(() =>
+        gateway.handleCreateRoom(undefined as never, client as never),
+      ).not.toThrow();
+      expect(errorOf(client)).toBe('INVALID_INPUT');
+    });
+
+    it('rejects create-room when the socket is already in a room', () => {
+      const { client } = createRoom();
+      gateway.handleCreateRoom(
+        { gameType: 'ski', playerName: 'Alice' } as never,
+        client as never,
+      );
+      expect(errorOf(client)).toBe('ALREADY_IN_ROOM');
+    });
+
+    it('rejects create-room when MAX_ROOMS rooms exist', () => {
+      for (let i = 0; i < MAX_ROOMS; i++) {
+        createRoom('P', 'ski', `s-${i}`);
+      }
+      const client = createMockSocket('extra');
+      gateway.handleCreateRoom(
+        { gameType: 'ski', playerName: 'Late' } as never,
+        client as never,
+      );
+      expect(errorOf(client)).toBe('SERVER_BUSY');
+    });
+
+    it('answers ROOM_NOT_FOUND to join-room with a malformed roomId', () => {
+      const client = createMockSocket('s2');
+      gateway.handleJoinRoom(
+        { roomId: 'x', playerName: 'Bob' } as never,
+        client as never,
+      );
+      expect(errorOf(client)).toBe('ROOM_NOT_FOUND');
+    });
+
+    it('rejects join-room with an invalid name', () => {
+      const { roomId } = createRoom();
+      const client = createMockSocket('s2');
+      gateway.handleJoinRoom(
+        { roomId, playerName: '   ' } as never,
+        client as never,
+      );
+      expect(errorOf(client)).toBe('INVALID_INPUT');
+    });
+
+    it('does not broadcast game-event with an oversized payload', () => {
+      const { client, roomId } = createRoom();
+      gateway.handleGameEvent(
+        { roomId, event: 'e', payload: 'x'.repeat(5000) } as never,
+        client as never,
+      );
+      expect(server._roomEmit).not.toHaveBeenCalledWith(
+        'game-event',
+        expect.anything(),
+      );
+
+      gateway.handleGameEvent(
+        { roomId, event: 'e', payload: { ok: true } } as never,
+        client as never,
+      );
+      expect(server._roomEmit).toHaveBeenCalledWith('game-event', {
+        event: 'e',
+        payload: { ok: true },
+        from: 'Alice',
+      });
+    });
+
+    it('does not throw with undefined data', () => {
+      const client = createMockSocket();
+      expect(() => {
+        gateway.handleLeaveRoom(undefined as never, client as never);
+        gateway.handleRoomActivity(undefined as never, client as never);
+        gateway.handlePlayerReady(undefined as never, client as never);
+        gateway.handleResetGame(undefined as never, client as never);
+        gateway.handleGameEvent(undefined as never, client as never);
+      }).not.toThrow();
+    });
+
+    it('limits the socket.io buffer size', () => {
+      const options = Reflect.getMetadata(GATEWAY_OPTIONS, GameRoomGateway);
+      expect(options.maxHttpBufferSize).toBe(MAX_MESSAGE_BYTES);
     });
   });
 
@@ -458,8 +563,9 @@ describe('GameRoomGateway', () => {
   describe('generateRoomId', () => {
     it('should generate IDs with only valid characters (no I, O, 1, 0)', () => {
       for (let i = 0; i < 50; i++) {
-        const { roomId } = createRoom('Player', 'ski', `socket-gen-${i}`);
+        const { client, roomId } = createRoom('Player', 'ski', `socket-gen-${i}`);
         expect(roomId).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/);
+        gateway.handleLeaveRoom({ roomId } as never, client as never);
       }
     });
   });

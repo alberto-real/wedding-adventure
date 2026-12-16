@@ -6,6 +6,8 @@ import {
   OnDestroy,
 } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { getBackendUrl } from '../../core/utils/backend-url';
+import { UNAUTHORIZED } from './admin.constants';
 
 interface RoomSummary {
   id: string;
@@ -20,14 +22,6 @@ interface RoomsResponse {
   rooms: RoomSummary[];
   total: number;
   waitingCount: number;
-}
-
-function getBackendUrl(): string {
-  const { hostname, protocol } = window.location;
-  if (hostname === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
-    return `${protocol}//${hostname}:3000`;
-  }
-  return 'https://wedding-adventureback-production.up.railway.app';
 }
 
 @Component({
@@ -62,6 +56,10 @@ export class AdminComponent implements OnInit, OnDestroy {
     this.error.set(null);
     try {
       const res = await fetch(`${this.backendUrl}/back/admin/rooms`);
+      if (this.#isUnauthorized(res)) {
+        this.error.set(UNAUTHORIZED);
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data: RoomsResponse = await res.json();
       this.rooms.set(data.rooms);
@@ -79,11 +77,19 @@ export class AdminComponent implements OnInit, OnDestroy {
       const res = await fetch(`${this.backendUrl}/back/admin/rooms/${roomId}`, {
         method: 'DELETE',
       });
+      if (this.#isUnauthorized(res)) {
+        this.error.set(UNAUTHORIZED);
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await this.refresh();
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'Unknown error');
     }
+  }
+
+  #isUnauthorized(res: Response): boolean {
+    return res.status === 401 || res.status === 403;
   }
 
   formatAge(seconds: number): string {

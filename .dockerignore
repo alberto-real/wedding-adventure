@@ -27,6 +27,9 @@ Thumbs.db
 *.log
 npm-debug.log*
 
+# Env files (secrets must never enter images)
+.env*
+
 # Docker files (don't send docker files into the build context)
 docker-compose*.yml
 

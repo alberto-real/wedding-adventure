@@ -117,6 +117,8 @@
     "ERRORS": {
       "ROOM_NOT_FOUND": "Sala no trobada. Revisa el codi i torna-ho a provar.",
       "ROOM_FULL": "Aquesta sala ja està plena (màxim 2 jugadors).",
+      "INVALID_INPUT": "Les dades introduïdes no són vàlides. Revisa el nom i torna-ho a provar.",
+      "SERVER_BUSY": "Ara mateix hi ha el màxim de sales obertes (5). Espera uns minuts, fins que alguna parella acabi, i torna-ho a provar.",
       "ALREADY_IN_ROOM": "Ja ets en aquesta sala.",
       "CONNECTION_FAILED": "No s'ha pogut connectar al servidor. Comprova la teva connexió.",
       "CONNECTION_LOST": "S'ha perdut la connexió amb el servidor.",

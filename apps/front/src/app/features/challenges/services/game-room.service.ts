@@ -2,6 +2,7 @@ import { Injectable, inject, signal, computed, OnDestroy } from '@angular/core';
 import { io, Socket } from 'socket.io-client';
 import { TranslateService } from '@ngx-translate/core';
 import { ToastService } from '../../../core/services/toast.service';
+import { getBackendUrl } from '../../../core/utils/backend-url';
 
 export interface RoomState {
   roomId: string | null;
@@ -15,6 +16,8 @@ const ERROR_TRANSLATION_MAP: Record<string, string> = {
   ROOM_NOT_FOUND: 'CHALLENGES.ERRORS.ROOM_NOT_FOUND',
   ROOM_FULL: 'CHALLENGES.ERRORS.ROOM_FULL',
   ALREADY_IN_ROOM: 'CHALLENGES.ERRORS.ALREADY_IN_ROOM',
+  INVALID_INPUT: 'CHALLENGES.ERRORS.INVALID_INPUT',
+  SERVER_BUSY: 'CHALLENGES.ERRORS.SERVER_BUSY',
 };
 
 @Injectable()
@@ -48,18 +51,10 @@ export class GameRoomService implements OnDestroy {
   private pendingGameResetCbs: (() => void)[] = [];
   private pendingGameStartCbs: (() => void)[] = [];
 
-  private getSocketUrl(): string {
-    const { hostname, protocol } = window.location;
-    if (hostname === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
-      return `${protocol}//${hostname}:3000/game`;
-    }
-    return 'https://wedding-adventureback-production.up.railway.app/game';
-  }
-
   private connect(): void {
     if (this.socket?.connected) return;
 
-    this.socket = io(this.getSocketUrl(), {
+    this.socket = io(`${getBackendUrl()}/game`, {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 3,
       reconnectionDelay: 2000,

@@ -12,7 +12,12 @@
 
     @if (error()) {
       <div class="alert alert-error mb-4">
-        <span>{{ error() }}</span>
+        @if (error() === 'UNAUTHORIZED') {
+          <span>Session required or expired.</span>
+          <a class="btn btn-sm" href="/oauth2/start?rd=/admin">Log in</a>
+        } @else {
+          <span>{{ error() }}</span>
+        }
       </div>
     }
 

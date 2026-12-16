@@ -21,7 +21,7 @@ Monorepo managed with **Nx 22** using npm workspaces.
 - **Nx 22** - build system and task runner
 - **TypeScript 5.9**
 - **ESLint 9** with angular-eslint and typescript-eslint
-- **Jest 30** for unit tests
+- **Vitest** for front unit tests (via `@angular/build:unit-test`); **Jest 30** (`@swc/jest`) for back unit tests
 - **Playwright** for e2e tests
 - **Prettier** for formatting
 
@@ -41,4 +41,5 @@ npx nx build front    # Build frontend
 npx nx build back     # Build backend
 npx nx test front     # Test frontend
 npx nx test back      # Test backend
+npx nx test front --include='**/<name>.spec.ts'   # Run a single front spec
 ```
