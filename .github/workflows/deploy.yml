@@ -43,7 +43,9 @@ jobs:
 
   build-and-push:
     name: Build & push images to OCIR
-    runs-on: ubuntu-latest
+    # Native arm64 runner: the images target the arm64 OCI VM, and emulating arm64
+    # with QEMU crashed (illegal instruction) during `npm ci --omit=dev`.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     if: github.ref == 'refs/heads/main'
     needs: test
@@ -53,10 +55,6 @@ jobs:
       - name: Set deploy variables
         id: vars
         run: echo "registry=${{ secrets.OCI_REGION_KEY }}.ocir.io/${{ secrets.OCI_TENANCY_NAMESPACE }}" >> "$GITHUB_OUTPUT"
-
-      # QEMU is needed because the arm64 back image runs `npm ci --omit=dev` in its final stage.
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
